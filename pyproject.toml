@@ -58,6 +58,7 @@ temporal = [
     "temporalio==1.26.0",
     "textual>=8.2.3,<8.3",
 ]
+agent-sandbox = ["k8s-agent-sandbox[async]"]
 
 [dependency-groups]
 dev = [
@@ -162,6 +163,10 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = ["vercel", "vercel.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["k8s_agent_sandbox", "k8s_agent_sandbox.*"]
 ignore_missing_imports = true
 
 [tool.coverage.run]

@@ -1,4 +1,17 @@
 try:
+    from .agent_sandbox import (
+        DEFAULT_AGENT_SANDBOX_WORKSPACE_ROOT as DEFAULT_AGENT_SANDBOX_WORKSPACE_ROOT,
+        AgentSandboxClient as AgentSandboxClient,
+        AgentSandboxClientOptions as AgentSandboxClientOptions,
+        AgentSandboxSession as AgentSandboxSession,
+        AgentSandboxSessionState as AgentSandboxSessionState,
+    )
+
+    _HAS_AGENT_SANDBOX = True
+except Exception:  # pragma: no cover
+    _HAS_AGENT_SANDBOX = False
+
+try:
     from .e2b import (
         E2BCloudBucketMountStrategy as E2BCloudBucketMountStrategy,
         E2BSandboxClient as E2BSandboxClient,
@@ -110,6 +123,17 @@ except Exception:  # pragma: no cover
     _HAS_VERCEL = False
 
 __all__: list[str] = []
+
+if _HAS_AGENT_SANDBOX:
+    __all__.extend(
+        [
+            "DEFAULT_AGENT_SANDBOX_WORKSPACE_ROOT",
+            "AgentSandboxClient",
+            "AgentSandboxClientOptions",
+            "AgentSandboxSession",
+            "AgentSandboxSessionState",
+        ]
+    )
 
 if _HAS_E2B:
     __all__.extend(

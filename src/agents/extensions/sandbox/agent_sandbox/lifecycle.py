@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+from uuid import uuid4
+
+
+def _import_async_k8s_helper() -> Any:
+    try:
+        from k8s_agent_sandbox.async_k8s_helper import AsyncK8sHelper
+
+        return AsyncK8sHelper
+    except ImportError as exc:
+        raise ImportError(
+            "AgentSandboxClient requires the optional `k8s-agent-sandbox[async]` dependency."
+        ) from exc
+
+
+@dataclass
+class AgentSandboxLifecycleRecord:
+    claim_name: str
+    sandbox_name: str
+    worker_url: str | None
+
+
+class AgentSandboxLifecycle:
+    def __init__(self) -> None:
+        AsyncK8sHelper = _import_async_k8s_helper()
+        self._helper = AsyncK8sHelper()
+
+    async def create(
+        self,
+        *,
+        namespace: str,
+        template: str,
+        worker_port: int,
+        ready_timeout_s: int,
+        labels: dict[str, str] | None = None,
+        annotations: dict[str, str] | None = None,
+        claim_name_prefix: str | None = None,
+    ) -> AgentSandboxLifecycleRecord:
+        claim_name = f"{claim_name_prefix or 'sandbox-claim'}-{uuid4().hex[:8]}"
+        await self._helper.create_sandbox_claim(
+            claim_name,
+            template,
+            namespace,
+            labels=labels,
+            annotations=annotations,
+        )
+        sandbox_name = await self._helper.resolve_sandbox_name(
+            claim_name,
+            namespace,
+            timeout=ready_timeout_s,
+        )
+        await self._helper.wait_for_sandbox_ready(sandbox_name, namespace, ready_timeout_s)
+        worker_url = await self._helper.get_sandbox_service_url(
+            sandbox_name,
+            namespace,
+            port=worker_port,
+        )
+        return AgentSandboxLifecycleRecord(
+            claim_name=claim_name,
+            sandbox_name=sandbox_name,
+            worker_url=worker_url,
+        )
+
+    async def reconnect(
+        self,
+        *,
+        claim_name: str,
+        sandbox_name: str,
+        namespace: str,
+        worker_port: int,
+    ) -> AgentSandboxLifecycleRecord | None:
+        sandbox = await self._helper.get_sandbox(sandbox_name, namespace)
+        if not sandbox:
+            return None
+        worker_url = await self._helper.get_sandbox_service_url(
+            sandbox_name,
+            namespace,
+            port=worker_port,
+        )
+        return AgentSandboxLifecycleRecord(
+            claim_name=claim_name,
+            sandbox_name=sandbox_name,
+            worker_url=worker_url,
+        )
+
+    async def delete(self, *, claim_name: str, namespace: str) -> None:
+        await self._helper.delete_sandbox_claim(claim_name, namespace)
+
+    async def aclose(self) -> None:
+        await self._helper.close()
