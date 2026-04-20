@@ -5,6 +5,10 @@ from typing import Any
 from uuid import uuid4
 
 
+def _incluster_worker_url(*, sandbox_name: str, namespace: str, port: int) -> str:
+    return f"http://{sandbox_name}.{namespace}.svc.cluster.local:{port}"
+
+
 def _import_async_k8s_helper() -> Any:
     try:
         from k8s_agent_sandbox.async_k8s_helper import AsyncK8sHelper
@@ -70,9 +74,9 @@ class AgentSandboxLifecycle:
             timeout=ready_timeout_s,
         )
         await self._helper.wait_for_sandbox_ready(sandbox_name, namespace, ready_timeout_s)
-        worker_url = await self._helper.get_sandbox_service_url(
-            sandbox_name,
-            namespace,
+        worker_url = _incluster_worker_url(
+            sandbox_name=sandbox_name,
+            namespace=namespace,
             port=worker_port,
         )
         return AgentSandboxLifecycleRecord(
@@ -92,9 +96,9 @@ class AgentSandboxLifecycle:
         sandbox = await self._helper.get_sandbox(sandbox_name, namespace)
         if not sandbox:
             return None
-        worker_url = await self._helper.get_sandbox_service_url(
-            sandbox_name,
-            namespace,
+        worker_url = _incluster_worker_url(
+            sandbox_name=sandbox_name,
+            namespace=namespace,
             port=worker_port,
         )
         return AgentSandboxLifecycleRecord(
