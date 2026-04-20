@@ -73,7 +73,9 @@ class _FakeTransport:
         if path == "/healthz":
             return _FakeResponse(json_data={"status": "ok"})
         if path.startswith("/download/"):
-            key = "/" + unquote(path.removeprefix("/download/"))
+            key = unquote(path.removeprefix("/download/"))
+            if not key.startswith("/"):
+                key = f"/{key}"
             if key not in self.downloads:
                 return _FakeResponse(status_code=404)
             return _FakeResponse(content=self.downloads[key])
@@ -145,10 +147,11 @@ class _FakeLifecycle:
 
     async def create(self, **kwargs: object) -> object:
         self.created.append(kwargs)
+        idx = len(self.created)
         return types.SimpleNamespace(
-            claim_name="claim-1",
-            sandbox_name="sandbox-1",
-            worker_url="http://sandbox.default.svc.cluster.local:8888",
+            claim_name=f"claim-{idx}",
+            sandbox_name=f"sandbox-{idx}",
+            worker_url=f"http://sandbox-{idx}.default.svc.cluster.local:8888",
         )
 
     async def reconnect(self, **kwargs: object) -> object | None:
@@ -222,6 +225,28 @@ async def test_agent_sandbox_session_exec_read_write_and_workspace(
 
 
 @pytest.mark.asyncio
+async def test_agent_sandbox_read_preserves_absolute_paths() -> None:
+    module = _load_agent_sandbox_module()
+    transport = _FakeTransport()
+    transport.downloads["/app/absolute.txt"] = b"absolute"
+    session = module.AgentSandboxSession.from_state(_state(module), http_transport=transport)
+
+    read_back = await session.read(Path("/app/absolute.txt"))
+
+    assert read_back.read() == b"absolute"
+
+
+@pytest.mark.asyncio
+async def test_agent_sandbox_validate_remote_path_access_uses_manifest_root() -> None:
+    module = _load_agent_sandbox_module()
+    session = module.AgentSandboxSession.from_state(_state(module), http_transport=_FakeTransport())
+
+    normalized = await session._validate_path_access("nested/file.txt")  # noqa: SLF001
+
+    assert normalized == Path("/app/nested/file.txt")
+
+
+@pytest.mark.asyncio
 async def test_agent_sandbox_pty_round_trip(monkeypatch: pytest.MonkeyPatch) -> None:
     module = _load_agent_sandbox_module()
     transport = _FakeTransport()
@@ -252,6 +277,29 @@ async def test_agent_sandbox_pty_round_trip(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 @pytest.mark.asyncio
+async def test_agent_sandbox_pty_terminate_all_closes_websockets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_agent_sandbox_module()
+    session = module.AgentSandboxSession.from_state(_state(module), http_transport=_FakeTransport())
+    websocket = _FakeWebSocket()
+
+    async def _fake_ws_connect(*args: object, **kwargs: object) -> _FakeWebSocket:
+        return websocket
+
+    monkeypatch.setattr(module, "ws_connect", _fake_ws_connect)
+
+    started = await session.pty_exec_start("python", "-i", shell=False, yield_time_s=0.01)
+    assert started.process_id is not None
+
+    await session.pty_terminate_all()
+
+    assert websocket.closed is True
+    assert any('"op":"kill"' in message for message in websocket.sent)
+    assert session._pty_sessions == {}  # noqa: SLF001
+
+
+@pytest.mark.asyncio
 async def test_agent_sandbox_client_create_resume_and_delete(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -279,3 +327,30 @@ async def test_agent_sandbox_client_create_resume_and_delete(
 
     await client.delete(created)
     assert lifecycle.deleted == [{"claim_name": "claim-1", "namespace": "default"}]
+
+
+@pytest.mark.asyncio
+async def test_agent_sandbox_resume_recreates_and_marks_workspace_not_ready(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    module = _load_agent_sandbox_module()
+    lifecycle = _FakeLifecycle()
+    monkeypatch.setattr(module, "AgentSandboxLifecycle", lambda: lifecycle)
+
+    client = module.AgentSandboxClient()
+    created = await client.create(
+        manifest=Manifest(root="/app"),
+        options=module.AgentSandboxClientOptions(
+            namespace="default",
+            template="python-sandbox-template",
+        ),
+    )
+    created.state.workspace_root_ready = True
+    lifecycle.reconnect_result = None
+
+    resumed = await client.resume(created.state)
+
+    assert resumed.state.claim_name == "claim-2"
+    assert resumed.state.sandbox_name == "sandbox-2"
+    assert resumed.state.worker_url == "http://sandbox-2.default.svc.cluster.local:8888"
+    assert resumed.state.workspace_root_ready is False
