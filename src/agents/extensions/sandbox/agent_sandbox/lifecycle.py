@@ -16,6 +16,17 @@ def _import_async_k8s_helper() -> Any:
         ) from exc
 
 
+def _import_construct_lifecycle_spec() -> Any:
+    try:
+        from k8s_agent_sandbox.utils import construct_sandbox_claim_lifecycle_spec
+
+        return construct_sandbox_claim_lifecycle_spec
+    except ImportError as exc:
+        raise ImportError(
+            "AgentSandboxClient requires the optional `k8s-agent-sandbox[async]` dependency."
+        ) from exc
+
+
 @dataclass
 class AgentSandboxLifecycleRecord:
     claim_name: str
@@ -38,14 +49,20 @@ class AgentSandboxLifecycle:
         labels: dict[str, str] | None = None,
         annotations: dict[str, str] | None = None,
         claim_name_prefix: str | None = None,
+        shutdown_after_seconds: int | None = None,
     ) -> AgentSandboxLifecycleRecord:
         claim_name = f"{claim_name_prefix or 'sandbox-claim'}-{uuid4().hex[:8]}"
+        lifecycle: dict[str, str] | None = None
+        if shutdown_after_seconds is not None:
+            construct = _import_construct_lifecycle_spec()
+            lifecycle = construct(shutdown_after_seconds)
         await self._helper.create_sandbox_claim(
             claim_name,
             template,
             namespace,
             labels=labels,
             annotations=annotations,
+            lifecycle=lifecycle,
         )
         sandbox_name = await self._helper.resolve_sandbox_name(
             claim_name,

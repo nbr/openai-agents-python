@@ -96,6 +96,11 @@ class AgentSandboxClientOptions(BaseSandboxClientOptions):
     create_timeout_s: int = 60
     ready_timeout_s: int = 180
     interactive: bool = True
+    # Optional TTL for the SandboxClaim. When set, the controller
+    # constructs a `lifecycle.shutdownAt` of ``now + shutdown_after_seconds``
+    # so a stranded claim eventually self-destructs even if our cleanup
+    # path is missed. Bounds blast radius for autonomous flows.
+    shutdown_after_seconds: int | None = None
 
 
 class AgentSandboxSessionState(SandboxSessionState):
@@ -610,6 +615,7 @@ class AgentSandboxClient(BaseSandboxClient[AgentSandboxClientOptions]):
             labels=options.labels,
             annotations=options.annotations,
             claim_name_prefix=options.sandbox_name_prefix,
+            shutdown_after_seconds=options.shutdown_after_seconds,
         )
         state = AgentSandboxSessionState(
             session_id=session_id,

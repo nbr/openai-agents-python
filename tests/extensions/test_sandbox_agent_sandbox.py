@@ -330,6 +330,55 @@ async def test_agent_sandbox_client_create_resume_and_delete(
 
 
 @pytest.mark.asyncio
+async def test_agent_sandbox_client_forwards_shutdown_after_seconds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """AgentSandboxClientOptions.shutdown_after_seconds must reach
+    AgentSandboxLifecycle.create. The k8s helper translates that into a
+    SandboxClaim lifecycle.shutdownAt; without this plumbing, autonomous
+    flows would have no TTL safety-net."""
+    module = _load_agent_sandbox_module()
+    lifecycle = _FakeLifecycle()
+    monkeypatch.setattr(module, "AgentSandboxLifecycle", lambda: lifecycle)
+
+    client = module.AgentSandboxClient()
+    await client.create(
+        manifest=Manifest(root="/app"),
+        options=module.AgentSandboxClientOptions(
+            namespace="default",
+            template="python-sandbox-template",
+            shutdown_after_seconds=8 * 60 * 60,  # 8h
+        ),
+    )
+
+    assert lifecycle.created, "expected at least one create call"
+    assert lifecycle.created[-1].get("shutdown_after_seconds") == 8 * 60 * 60
+
+
+@pytest.mark.asyncio
+async def test_agent_sandbox_client_default_shutdown_after_seconds_is_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Default behavior must NOT pass a TTL — bare options should not
+    create claims that auto-shutdown."""
+    module = _load_agent_sandbox_module()
+    lifecycle = _FakeLifecycle()
+    monkeypatch.setattr(module, "AgentSandboxLifecycle", lambda: lifecycle)
+
+    client = module.AgentSandboxClient()
+    await client.create(
+        manifest=Manifest(root="/app"),
+        options=module.AgentSandboxClientOptions(
+            namespace="default",
+            template="python-sandbox-template",
+        ),
+    )
+
+    assert lifecycle.created, "expected at least one create call"
+    assert lifecycle.created[-1].get("shutdown_after_seconds") is None
+
+
+@pytest.mark.asyncio
 async def test_agent_sandbox_resume_recreates_and_marks_workspace_not_ready(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
