@@ -60,6 +60,7 @@ OpName = Literal[
     "exec",
     "read",
     "write",
+    "mkdir",
     "shutdown",
     "running",
     "persist_workspace",

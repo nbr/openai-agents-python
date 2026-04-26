@@ -85,7 +85,9 @@ class _FakeTransport:
 
     async def post(self, path: str, **kwargs: object) -> _FakeResponse:
         if path == "/workspace/unpack":
-            self.workspace_bytes = kwargs["content"]
+            content = kwargs["content"]
+            assert isinstance(content, bytes)
+            self.workspace_bytes = content
             return _FakeResponse()
         raise AssertionError(f"unexpected POST path: {path}")
 
@@ -141,9 +143,9 @@ class _FakeWebSocket:
 
 class _FakeLifecycle:
     def __init__(self) -> None:
-        self.created = []
-        self.deleted = []
-        self.reconnect_result = None
+        self.created: list[dict[str, object]] = []
+        self.deleted: list[dict[str, object]] = []
+        self.reconnect_result: object | None = None
 
     async def create(self, **kwargs: object) -> object:
         self.created.append(kwargs)
