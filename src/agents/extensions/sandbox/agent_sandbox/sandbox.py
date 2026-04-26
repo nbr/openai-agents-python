@@ -179,6 +179,9 @@ class AgentSandboxSession(BaseSandboxSession):
         manifest_envs = await self.state.manifest.environment.resolve()
         return {**self.state.base_env_vars, **manifest_envs}
 
+    async def _validate_path_access(self, path: Path | str, *, for_write: bool = False) -> Path:
+        return await self._validate_remote_path_access(path, for_write=for_write)
+
     def _runtime_helpers(self) -> tuple[RuntimeHelperScript, ...]:
         return (RESOLVE_WORKSPACE_PATH_HELPER,)
 
@@ -219,7 +222,7 @@ class AgentSandboxSession(BaseSandboxSession):
             self._reject_user_arg(op="read", user=user)
         normalized = await self._validate_path_access(path)
         transport = await self._ensure_http()
-        encoded_path = quote(normalized.as_posix().lstrip("/"), safe="")
+        encoded_path = quote(normalized.as_posix(), safe="")
         try:
             response = await transport.get(f"/download/{encoded_path}")
             if response.status_code == 404:
